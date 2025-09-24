@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>UMKM Kelontong — Aplikasi Penjualan</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-6">
+  <div class="max-w-6xl mx-auto">
+    <header class="flex items-center justify-between mb-6">
+      <h1 class="text-3xl font-extrabold">UMKM Kelontong</h1>
+      <div class="space-x-2">
+        <button id="btnTambahBarang" class="px-4 py-2 bg-emerald-500 text-white rounded">+ Barang</button>
+        <button id="btnTambahPenjualan" class="px-4 py-2 bg-blue-600 text-white rounded">+ Penjualan</button>
+      </div>
+    </header>
+
+    <main class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <!-- Daftar Barang -->
+      <section class="bg-white rounded shadow p-4">
+        <h2 class="text-xl font-semibold mb-3">Daftar Barang</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full table-auto">
+            <thead>
+              <tr class="text-sm text-slate-600">
+                <th class="px-2 py-2">Nama</th>
+                <th class="px-2 py-2">Harga (Rp)</th>
+                <th class="px-2 py-2">Stok</th>
+                <th class="px-2 py-2">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="tblBarang"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Daftar Penjualan -->
+      <section class="bg-white rounded shadow p-4">
+        <h2 class="text-xl font-semibold mb-3">Transaksi Penjualan</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full table-auto">
+            <thead>
+              <tr class="text-sm text-slate-600">
+                <th class="px-2 py-2">Tanggal</th>
+                <th class="px-2 py-2">Barang</th>
+                <th class="px-2 py-2">Jumlah</th>
+                <th class="px-2 py-2">Total (Rp)</th>
+                <th class="px-2 py-2">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="tblPenjualan"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Ringkasan -->
+      <section class="col-span-1 md:col-span-2 bg-white rounded shadow p-4 flex gap-4">
+        <div class="flex-1 p-4 border rounded">
+          <div class="text-sm text-slate-500">Total Barang</div>
+          <div id="summaryTotalBarang" class="text-2xl font-bold">-</div>
+        </div>
+        <div class="flex-1 p-4 border rounded">
+          <div class="text-sm text-slate-500">Total Penjualan (pcs)</div>
+          <div id="summaryTotalPenjualan" class="text-2xl font-bold">-</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Modal (simple) -->
+    <div id="modalBackdrop" class="fixed inset-0 bg-black/40 hidden items-center justify-center z-50">
+      <div class="bg-white w-full max-w-lg rounded shadow p-6">
+        <h3 id="modalTitle" class="text-lg font-semibold mb-4"></h3>
+        <form id="modalForm" class="space-y-3">
+          <!-- fields inserted by JS -->
+        </form>
+        <div class="mt-4 flex justify-end gap-2">
+          <button id="modalCancel" class="px-4 py-2 rounded border">Batal</button>
+          <button id="modalSave" class="px-4 py-2 rounded bg-indigo-600 text-white">Simpan</button>
+        </div>
+      </div>
+    </div>
+
+    <footer class="mt-6 text-center text-sm text-slate-500">Demo UMKM Kelontong — HTML + JS + Firebase</footer>
+  </div>
+
+  <!-- App script: main.js (module) -->
+  <script type="module" src="./main.js"></script>
+  <script type="module">
+    // UI glue code: menggunakan fungsi dari main.js
+    import {
+      ambilDaftarBarang, tambahBarang, ubahBarang, hapusBarang,
+      ambilDaftarPenjualan, tambahPenjualan, ubahPenjualan, hapusPenjualan
+    } from './main.js';
+
+    // DOM refs
+    const tblBarang = document.getElementById('tblBarang');
+    const tblPenjualan = document.getElementById('tblPenjualan');
+    const summaryTotalBarang = document.getElementById('summaryTotalBarang');
+    const summaryTotalPenjualan = document.getElementById('summaryTotalPenjualan');
+
+    const modalBackdrop = document.getElementById('modalBackdrop');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalForm = document.getElementById('modalForm');
+    const modalCancel = document.getElementById('modalCancel');
+    const modalSave = document.getElementById('modalSave');
+
+    document.getElementById('btnTambahBarang').addEventListener('click', () => openBarangModal());
+    document.getElementById('btnTambahPenjualan').addEventListener('click', () => openPenjualanModal());
+
+    modalCancel.addEventListener('click', (e) => { e.preventDefault(); closeModal(); });
+
+    // modal helpers
+    function openModal(title, buildFields, onSave) {
+      modalTitle.textContent = title;
+      modalForm.innerHTML = '';
+      buildFields(modalForm);
+      modalBackdrop.classList.remove('hidden');
+
+      const handler = async (ev) => {
+        ev.preventDefault();
+        modalSave.disabled = true;
+        try {
+          await onSave();
+        } catch (err) {
+          alert('Error: ' + err.message);
+        } finally {
+          modalSave.disabled = false;
+        }
+      };
+      modalSave.onclick = handler;
+    }
+    function closeModal() {
+      modalBackdrop.classList.add('hidden');
+      modalForm.innerHTML = '';
+      modalSave.onclick = null;
+    }
+
+    // render daftar barang
+    async function refreshBarangList() {
+      const rows = await ambilDaftarBarang();
+      tblBarang.innerHTML = '';
+      let count = 0;
+      rows.forEach(b => {
+        const tr = document.createElement('tr');
+        tr.className = 'border-t';
+        tr.innerHTML = `
+          <td class="px-2 py-2">${escapeHtml(b.nama)}</td>
+          <td class="px-2 py-2">${Number(b.harga).toLocaleString()}</td>
+          <td class="px-2 py-2">${Number(b.stok)}</td>
+          <td class="px-2 py-2">
+            <button data-id="${b.id}" data-nama="${escapeHtml(b.nama)}" class="editBarang mr-2 text-indigo-600">Edit</button>
+            <button data-id="${b.id}" class="hapusBarang text-red-600">Hapus</button>
+          </td>`;
+        tblBarang.appendChild(tr);
+        count++;
+      });
+      summaryTotalBarang.textContent = count;
+
+      // attach handlers
+      document.querySelectorAll('.editBarang').forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.dataset.id;
+          const nama = btn.dataset.nama;
+          // fetch full data to prefill
+          const row = rows.find(r => r.id === id);
+          openBarangModal(row);
+        };
+      });
+      document.querySelectorAll('.hapusBarang').forEach(btn => {
+        btn.onclick = async () => {
+          if (confirm('Hapus barang ini?')) {
+            await hapusBarang(btn.dataset.id);
+            await refreshBarangList();
+            await refreshPenjualanList(); // update in case referensi
+          }
+        };
+      });
+    }
+
+    // render daftar penjualan
+    async function refreshPenjualanList() {
+      const rows = await ambilDaftarPenjualan();
+      tblPenjualan.innerHTML = '';
+      let totalJml = 0;
+      rows.forEach(p => {
+        totalJml += Number(p.jumlah||0);
+        const tr = document.createElement('tr');
+        tr.className = 'border-t';
+        const tanggal = p.tanggal ? new Date(p.tanggal).toLocaleString() : '-';
+        tr.innerHTML = `
+          <td class="px-2 py-2">${escapeHtml(tanggal)}</td>
+          <td class="px-2 py-2">${escapeHtml(p.namaBarang||'(hapus)')}</td>
+          <td class="px-2 py-2">${Number(p.jumlah)}</td>
+          <td class="px-2 py-2">${Number(p.total).toLocaleString()}</td>
+          <td class="px-2 py-2">
+            <button data-id="${p.id}" class="editPenjualan mr-2 text-indigo-600">Edit</button>
+            <button data-id="${p.id}" class="hapusPenjualan text-red-600">Hapus</button>
+          </td>`;
+        tblPenjualan.appendChild(tr);
+      });
+      summaryTotalPenjualan.textContent = totalJml;
+
+      // handlers
+      document.querySelectorAll('.editPenjualan').forEach(btn => {
+        btn.onclick = async () => {
+          const id = btn.dataset.id;
+          const row = rows.find(r => r.id === id);
+          openPenjualanModal(row);
+        };
+      });
+      document.querySelectorAll('.hapusPenjualan').forEach(btn => {
+        btn.onclick = async () => {
+          if (confirm('Hapus transaksi ini?')) {
+            await hapusPenjualan(btn.dataset.id);
+            await refreshPenjualanList();
+          }
+        };
+      });
+    }
+
+    // modal: tambah/ubah barang
+    function openBarangModal(existing = null) {
+      openModal(existing ? 'Edit Barang' : 'Tambah Barang', (container) => {
+        container.innerHTML = `
+          <div>
+            <label class="text-sm">Nama</label>
+            <input id="m_nama" class="mt-1 px-3 py-2 border rounded w-full" value="${existing ? escapeHtml(existing.nama) : ''}" />
+          </div>
+          <div>
+            <label class="text-sm">Harga (Rp)</label>
+            <input id="m_harga" type="number" class="mt-1 px-3 py-2 border rounded w-full" value="${existing ? existing.harga : ''}" />
+          </div>
+          <div>
+            <label class="text-sm">Stok</label>
+            <input id="m_stok" type="number" class="mt-1 px-3 py-2 border rounded w-full" value="${existing ? existing.stok : ''}" />
+          </div>`;
+      }, async () => {
+        const nama = document.getElementById('m_nama').value.trim();
+        const harga = document.getElementById('m_harga').value.trim();
+        const stok = document.getElementById('m_stok').value.trim();
+        if (!nama || !harga || stok === '') return alert('Isi semua field barang!');
+        if (existing) {
+          await ubahBarang(existing.id, { nama, harga: Number(harga), stok: Number(stok) });
+        } else {
+          await tambahBarang({ nama, harga: Number(harga), stok: Number(stok) });
+        }
+        closeModal();
+        await refreshBarangList();
+      });
+    }
+
+    // modal: tambah/ubah penjualan
+    async function openPenjualanModal(existing = null) {
+      // ambil daftar barang untuk select
+      const daftarBarang = await ambilDaftarBarang();
+      openModal(existing ? 'Edit Penjualan' : 'Tambah Penjualan', (container) => {
+        container.innerHTML = `
+          <div>
+            <label class="text-sm">Barang</label>
+            <select id="m_barang" class="mt-1 px-3 py-2 border rounded w-full">
+              <option value="">-- pilih --</option>
+              ${daftarBarang.map(b => `<option value="${b.id}" ${existing && existing.barangId===b.id ? 'selected' : ''}>${escapeHtml(b.nama)} (Rp ${Number(b.harga).toLocaleString()})</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="text-sm">Jumlah</label>
+            <input id="m_jumlah" type="number" class="mt-1 px-3 py-2 border rounded w-full" value="${existing ? existing.jumlah : 1}" />
+          </div>
+          <div>
+            <label class="text-sm">Total (Rp)</label>
+            <input id="m_total" type="number" class="mt-1 px-3 py-2 border rounded w-full" value="${existing ? existing.total : ''}" />
+          </div>`;
+      }, async () => {
+        const barangId = document.getElementById('m_barang').value;
+        const jumlah = document.getElementById('m_jumlah').value.trim();
+        let total = document.getElementById('m_total').value.trim();
+        if (!barangId || !jumlah) return alert('Pilih barang dan masukkan jumlah!');
+        // jika total kosong, kalkulasi dari harga barang
+        if (!total) {
+          const barang = daftarBarang.find(b => b.id === barangId);
+          total = (barang ? Number(barang.harga) : 0) * Number(jumlah);
+        }
+        if (existing) {
+          await ubahPenjualan(existing.id, { barangId, jumlah: Number(jumlah), total: Number(total) });
+        } else {
+          await tambahPenjualan({ barangId, jumlah: Number(jumlah), total: Number(total) });
+        }
+        closeModal();
+        await refreshPenjualanList();
+      });
+
+      // auto-calc total saat pilih barang / ubah jumlah
+      setTimeout(() => {
+        const sel = document.getElementById('m_barang');
+        const jEl = document.getElementById('m_jumlah');
+        const tEl = document.getElementById('m_total');
+        function calc() {
+          const bid = sel.value;
+          const j = Number(jEl.value || 0);
+          const b = daftarBarang.find(x => x.id === bid);
+          if (b) tEl.value = Number(b.harga) * j;
+        }
+        sel?.addEventListener('change', calc);
+        jEl?.addEventListener('input', calc);
+      }, 50);
+    }
+
+    // init
+    (async function init(){
+      await refreshBarangList();
+      await refreshPenjualanList();
+    })();
+
+    // util
+    function escapeHtml(str) { return String(str||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+  </script>
+</body>
+</html>
